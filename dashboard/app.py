@@ -1,10 +1,16 @@
-import pandas as pd, requests, streamlit as st
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[1]))  # find the src folder
 
-API = "http://127.0.0.1:8000/analyze"
+import pandas as pd, streamlit as st
+from src.predict import predict
+from src.aspects import tag
+
 st.title("ReviewRadar")
 st.caption("Find what customers complain about")
 
-df = pd.read_csv("data/insights.csv")
+df = pd.read_csv("data/insights.csv" if Path("data/insights.csv").exists()
+                 else "demo/insights.csv")
 brands = st.multiselect("Compare up to two brands", sorted(df.brand.unique()),
                         max_selections=2)
 
@@ -21,13 +27,16 @@ if brands:
         if len(bad):
             worst = bad.aspect.value_counts().index[0]
             st.error(f"{b}: fix {worst} first")
-            for s in bad[bad.aspect == worst].sentence.head(3):
+            for s in bad[bad.aspect == worst].sentence.dropna().head(3):
                 st.text("• " + s.replace("<br />", " ")[:300])
 
 def analyze(text):
-    r = requests.post(API, json={"text": text[:5000]}, timeout=60)
-    r.raise_for_status()
-    return r.json()
+    text = text[:5000]
+    found = tag(text)
+    labels = predict([s for _, s in found]) if found else []
+    return {"overall": predict([text])[0],
+            "aspects": [{"aspect": a, "sentence": s, "sentiment": l}
+                        for (a, s), l in zip(found, labels)]}
 
 st.subheader("Try a review")
 text = st.text_area("Review text", max_chars=5000)
